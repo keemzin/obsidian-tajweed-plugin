@@ -371,7 +371,10 @@ module.exports = class QuranTajweedPlugin extends Plugin {
             }
         }));
 
-        const invalidateAudioIndex = () => { this._localAudioIndex = null; };
+        const invalidateAudioIndex = (file) => {
+            if (!file || typeof file.path !== 'string' || !file.path.toLowerCase().endsWith('.mp3')) return;
+            this._localAudioIndex = null;
+        };
         this.registerEvent(this.app.vault.on('create', invalidateAudioIndex));
         this.registerEvent(this.app.vault.on('delete', invalidateAudioIndex));
         this.registerEvent(this.app.vault.on('rename', invalidateAudioIndex));
@@ -1153,6 +1156,9 @@ module.exports = class QuranTajweedPlugin extends Plugin {
             }
         };
 
+        audio.addEventListener('waiting', () => playBtn.classList.add('quran-audio-loading'));
+        audio.addEventListener('canplay', () => playBtn.classList.remove('quran-audio-loading'));
+        audio.addEventListener('playing', () => playBtn.classList.remove('quran-audio-loading'));
         audio.addEventListener('play', () => {
             playBtn.classList.add('quran-audio-playing');
             playBtn.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg><span>Pause</span>';
@@ -1555,6 +1561,12 @@ module.exports = class QuranTajweedPlugin extends Plugin {
             }
         };
         document.addEventListener('click', onDocClick);
+
+        playBtn.setAttribute('aria-label', 'Play range');
+        stopBtn.setAttribute('aria-label', 'Stop');
+        addBtn.setAttribute('aria-label', 'Add Quran block');
+        settingsBtn.setAttribute('aria-label', 'Quick settings');
+        deleteBtn.setAttribute('aria-label', 'Delete block');
 
         controlBar.appendChild(playBtn);
         controlBar.appendChild(stopBtn);
@@ -2381,6 +2393,20 @@ module.exports = class QuranTajweedPlugin extends Plugin {
     }
 
     async rerenderAll() {
+        if (!this._rerenderPending) this._rerenderPending = [];
+        clearTimeout(this._rerenderTimer);
+        return new Promise(resolve => {
+            this._rerenderPending.push(resolve);
+            this._rerenderTimer = setTimeout(async () => {
+                const pending = this._rerenderPending;
+                this._rerenderPending = [];
+                await this.rerenderAllNow();
+                pending.forEach(r => r());
+            }, 150);
+        });
+    }
+
+    async rerenderAllNow() {
         const containers = [...document.querySelectorAll('.quran-tajweed-container')];
         await Promise.all(containers.map(async container => {
             const state = container._quranState;
@@ -4338,12 +4364,25 @@ module.exports = class QuranTajweedPlugin extends Plugin {
 
     async checkForUpdates() {
         if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        let cached = null;
+        try {
+            cached = JSON.parse(localStorage.getItem('quran-update-check') || 'null');
+        } catch (e) {}
+        if (cached && Date.now() - cached.checkedAt < 24 * 60 * 60 * 1000) {
+            if (cached.latest && cached.latest !== this.manifest.version) {
+                new Notice(`Quran Tajweed: Update v${cached.latest} available (you have v${this.manifest.version}) — download from GitHub`);
+            }
+            return;
+        }
         try {
             const resp = await requestUrl({
                 url: 'https://api.github.com/repos/keemzin/obsidian-tajweed-plugin/releases/latest',
                 headers: { 'User-Agent': 'obsidian-tajweed-plugin' }
             });
             const latest = resp.json?.tag_name?.replace(/^v/, '');
+            try {
+                localStorage.setItem('quran-update-check', JSON.stringify({ latest, checkedAt: Date.now() }));
+            } catch (e) {}
             const current = this.manifest.version;
             if (latest && latest !== current) {
                 new Notice(`Quran Tajweed: Update v${latest} available (you have v${current}) — download from GitHub`);

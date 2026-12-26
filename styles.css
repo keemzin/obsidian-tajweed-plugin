@@ -146,6 +146,43 @@
     height: 13px;
 }
 
+.quran-add-btn,
+.quran-settings-btn {
+    position: relative;
+}
+
+@media (max-width: 768px) {
+    .quran-add-btn,
+    .quran-settings-btn,
+    .quran-header-delete-btn {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+.quran-play-btn.quran-audio-loading {
+    opacity: 0.55;
+}
+
+.quran-play-btn.quran-audio-loading svg {
+    animation: quran-loading-pulse 1s ease-in-out infinite;
+}
+
+@keyframes quran-loading-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quran-tajweed-container.quran-block-flash,
+    .quran-verse.quran-block-flash {
+        animation: none;
+    }
+    .quran-play-btn.quran-audio-loading svg {
+        animation: none;
+    }
+}
+
 .quran-repeat-controls {
     display: flex;
     align-items: center;
@@ -426,22 +463,22 @@
 
 .theme-light .quran-tajweed-container .tajweed-ham_wasl,
 .theme-light .quran-tajweed-container .tajweed-slnt {
-    color: #AAAAAA;
+    color: #767676;
 }
-.theme-light .quran-tajweed-container .tajweed-madda_normal { color: #537FFF; }
-.theme-light .quran-tajweed-container .tajweed-madda_permissible { color: #4050FF; }
+.theme-light .quran-tajweed-container .tajweed-madda_normal { color: #1d4ed8; }
+.theme-light .quran-tajweed-container .tajweed-madda_permissible { color: #1e40af; }
 .theme-light .quran-tajweed-container .tajweed-madda_necessary { color: #000EBC; }
 .theme-light .quran-tajweed-container .tajweed-madda_obligatory { color: #2144C1; }
 .theme-light .quran-tajweed-container .tajweed-qlq { color: #DD0008; }
-.theme-light .quran-tajweed-container .tajweed-ikhf_shfw { color: #D500B7; }
+.theme-light .quran-tajweed-container .tajweed-ikhf_shfw { color: #9c0f74; }
 .theme-light .quran-tajweed-container .tajweed-ikhf { color: #9400A8; }
-.theme-light .quran-tajweed-container .tajweed-idghm_shfw { color: #58B800; }
-.theme-light .quran-tajweed-container .tajweed-iqlb { color: #26BFFD; }
-.theme-light .quran-tajweed-container .tajweed-idgh_ghn { color: #169777; }
-.theme-light .quran-tajweed-container .tajweed-idgh_w_ghn { color: #169200; }
-.theme-light .quran-tajweed-container .tajweed-idgh_mus { color: #A1A1A1; }
-.theme-light .quran-tajweed-container .tajweed-ghn { color: #FF7E1E; }
-.theme-light .quran-tajweed-container .tajweed-tafkhim { color: #3C84D5; }
+.theme-light .quran-tajweed-container .tajweed-idghm_shfw { color: #377400; }
+.theme-light .quran-tajweed-container .tajweed-iqlb { color: #0e7490; }
+.theme-light .quran-tajweed-container .tajweed-idgh_ghn { color: #0e6e54; }
+.theme-light .quran-tajweed-container .tajweed-idgh_w_ghn { color: #0f6b00; }
+.theme-light .quran-tajweed-container .tajweed-idgh_mus { color: #666666; }
+.theme-light .quran-tajweed-container .tajweed-ghn { color: #b45309; }
+.theme-light .quran-tajweed-container .tajweed-tafkhim { color: #1d64a8; }
 
 .theme-dark .quran-tajweed-container .tajweed-ham_wasl,
 .theme-dark .quran-tajweed-container .tajweed-slnt { color: #555555; }
