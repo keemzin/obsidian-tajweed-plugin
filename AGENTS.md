@@ -107,3 +107,9 @@ Edit `styles.css` directly — Obsidian reloads stylesheet changes automatically
 
 ### Adding a Reciter
 Add an entry to `AVAILABLE_RECITERS` with `identifier`, `name`, and `quranComName`.
+
+### Custom Local Reciter
+`CUSTOM_RECITER_ID` resolves per-verse MP3s named `SSSAAA.mp3` (e.g. `001001.mp3`) via a lazy vault-wide index (`buildLocalAudioIndex`), served through `Vault.adapter.getResourcePath`. `reciter="custom"` in a code block opts in per-block; the settings dropdown (`custom.local`) opts in globally. Files matching the configured `customReciterFolder` win ties. Missing files fall back to the Quran.com CDN.
+
+### Custom Audio Import
+The gear menu row "Add custom audio (MP3)…" (`importCustomAudio`) opens a multi-file picker, maps selected MP3s onto the block's verse range (parsing `SSS-AAA`/`SSS.AAA` names, or numeric-sort order when the count matches), writes them into `customReciterFolder` as `SSSAAA.mp3`, and rewrites the block source to `reciter="custom"` via `setSourceReciter`. Missing files fall back to the CDN reciter.

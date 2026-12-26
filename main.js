@@ -228,6 +228,7 @@ const TRANSLATION_VERSIONS = [
 ];
 
 const DEFAULT_RECITER = 'ar.alafasy';
+const CUSTOM_RECITER_ID = 'custom.local';
 
 const TAFSIR_VERSIONS = [
     { id: 'en-tafisr-ibn-kathir', name: 'Ibn Kathir (Abridged)', apiName: 'Ibn Kathir', qdcId: 169 },
@@ -262,6 +263,9 @@ module.exports = class QuranTajweedPlugin extends Plugin {
         this.settings = {
             reciter: DEFAULT_RECITER,
             reciterName: 'Mishary Rashid Alafasy',
+            customReciterEnabled: false,
+            customReciterName: 'My Reciter',
+            customReciterFolder: 'Quran Audio',
             fontSize: 2.0,
             defaultAudio: true,
             defaultTranslation: true,
@@ -368,6 +372,12 @@ module.exports = class QuranTajweedPlugin extends Plugin {
                 this.debounceRebuildIndex(250);
             }
         }));
+
+        const invalidateAudioIndex = () => { this._localAudioIndex = null; };
+        this.registerEvent(this.app.vault.on('create', invalidateAudioIndex));
+        this.registerEvent(this.app.vault.on('delete', invalidateAudioIndex));
+        this.registerEvent(this.app.vault.on('rename', invalidateAudioIndex));
+        this.registerEvent(this.app.vault.on('add', invalidateAudioIndex));
     }
 
     onunload() {
@@ -389,7 +399,7 @@ module.exports = class QuranTajweedPlugin extends Plugin {
         // Parse: ```quran reciter="ar.alafasy"
         const match = source.match(/reciter="([^"]+)"/);
         if (match) {
-            return match[1];
+            return match[1] === 'custom' ? CUSTOM_RECITER_ID : match[1];
         }
         return this.settings.reciter;
     }
@@ -465,6 +475,9 @@ module.exports = class QuranTajweedPlugin extends Plugin {
         if (saved) {
             this.settings.reciter = saved.reciter || DEFAULT_RECITER;
             this.settings.reciterName = saved.reciterName || 'Mishary Rashid Alafasy';
+            this.settings.customReciterEnabled = saved.customReciterEnabled === true;
+            this.settings.customReciterName = saved.customReciterName || 'My Reciter';
+            this.settings.customReciterFolder = saved.customReciterFolder || 'Quran Audio';
             this.settings.fontSize = saved.fontSize !== undefined ? saved.fontSize : 2.0;
             this.settings.defaultAudio = saved.defaultAudio !== undefined ? saved.defaultAudio : true;
             this.settings.defaultTranslation = saved.defaultTranslation !== undefined ? saved.defaultTranslation : true;
@@ -497,6 +510,9 @@ module.exports = class QuranTajweedPlugin extends Plugin {
         await this.saveData({
             reciter: this.settings.reciter,
             reciterName: this.settings.reciterName,
+            customReciterEnabled: this.settings.customReciterEnabled,
+            customReciterName: this.settings.customReciterName,
+            customReciterFolder: this.settings.customReciterFolder,
             fontSize: this.settings.fontSize,
             defaultAudio: this.settings.defaultAudio,
             defaultTranslation: this.settings.defaultTranslation,
@@ -1071,15 +1087,35 @@ module.exports = class QuranTajweedPlugin extends Plugin {
     }
 
     getAudioUrl(reciter, surah, verse) {
-        // Quran.com CDN format: https://verses.quran.com/Alafasy/mp3/055001.mp3
         const formattedKey = `${String(surah).padStart(3, '0')}${String(verse).padStart(3, '0')}`;
-        
-        // Find the reciter's Quran.com name
+
+        if (reciter === CUSTOM_RECITER_ID) {
+            if (!this._localAudioIndex) this.buildLocalAudioIndex();
+            const filePath = this._localAudioIndex[formattedKey];
+            if (filePath) {
+                const adapter = this.app.vault.adapter;
+                return adapter.getResourcePath ? adapter.getResourcePath(filePath) : filePath;
+            }
+        }
+
         const reciterData = AVAILABLE_RECITERS.find(r => r.identifier === reciter);
-        const reciterName = reciterData ? reciterData.quranComName : reciter.replace('ar.', '');
-        
-        const url = `https://verses.quran.com/${reciterName}/mp3/${formattedKey}.mp3`;
-        return url;
+        const fallbackReciter = AVAILABLE_RECITERS.find(r => r.identifier === DEFAULT_RECITER);
+        const reciterName = reciterData ? reciterData.quranComName : (fallbackReciter ? fallbackReciter.quranComName : reciter.replace('ar.', ''));
+
+        return `https://verses.quran.com/${reciterName}/mp3/${formattedKey}.mp3`;
+    }
+
+    buildLocalAudioIndex() {
+        const index = {};
+        const prefix = this.settings.customReciterFolder ? this.settings.customReciterFolder + '/' : null;
+        for (const file of this.app.vault.getFiles()) {
+            const match = file.name.match(/^(\d{6})\.mp3$/i);
+            if (!match) continue;
+            if (!index[match[1]] || (prefix && file.path.startsWith(prefix))) {
+                index[match[1]] = file.path;
+            }
+        }
+        this._localAudioIndex = index;
     }
 
     createAudioPlayer(reciter, surah, verse, verseDiv = null, rangeControls = null) {
@@ -1427,6 +1463,28 @@ module.exports = class QuranTajweedPlugin extends Plugin {
             await this.insertQuranBlock(container, 'below', '1:1');
         };
         settingsPopover.appendChild(gearAddNew);
+
+        const gearCustomAudio = document.createElement('div');
+        gearCustomAudio.className = 'quran-settings-row quran-action-row';
+        gearCustomAudio.innerHTML = `<span class="quran-row-label"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg> Add custom audio (MP3)…</span>`;
+        gearCustomAudio.onclick = (e) => {
+            e.stopPropagation();
+            settingsPopover.style.display = 'none';
+            this._activeOpenSettingsPopover = null;
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'audio/*,.mp3';
+            input.multiple = true;
+            input.style.display = 'none';
+            document.body.appendChild(input);
+            input.onchange = async () => {
+                const files = Array.from(input.files);
+                input.remove();
+                if (files.length) await this.importCustomAudio(container, surah, startVerse, endVerse, files);
+            };
+            input.click();
+        };
+        settingsPopover.appendChild(gearCustomAudio);
 
         const deleteDivider = document.createElement('div');
         deleteDivider.className = 'quran-settings-divider';
@@ -4474,6 +4532,78 @@ module.exports = class QuranTajweedPlugin extends Plugin {
         await this.app.vault.modify(file, lines.join('\n'));
     }
 
+    async importCustomAudio(container, surah, startVerse, endVerse, files) {
+        const verses = [];
+        for (let v = startVerse; v <= endVerse; v++) verses.push(v);
+
+        const folder = (this.settings.customReciterFolder || 'Quran Audio').replace(/^\/+/g, '').replace(/\/+$/g, '');
+        const parts = folder.split('/').filter(Boolean);
+        let cur = '';
+        for (const p of parts) {
+            cur = cur ? `${cur}/${p}` : p;
+            if (!this.app.vault.getAbstractFileByPath(cur)) await this.app.vault.createFolder(cur);
+        }
+
+        let written = 0;
+        const writeOne = async (verseNum, file) => {
+            const key = `${String(surah).padStart(3, '0')}${String(verseNum).padStart(3, '0')}`;
+            const path = `${folder}/${key}.mp3`;
+            const data = await file.arrayBuffer();
+            const existing = this.app.vault.getAbstractFileByPath(path);
+            if (existing) {
+                await this.app.vault.modify(existing, data);
+            } else {
+                await this.app.vault.createBinary(path, data);
+            }
+            written++;
+        };
+
+        const paired = [];
+        for (const f of files) {
+            const m = f.name.match(/^(\d{1,3})[-_.: ](\d{1,3})/);
+            if (m && parseInt(m[1]) === surah) paired.push({ verse: parseInt(m[2]), file: f });
+        }
+        const inRange = paired.filter(p => p.verse >= startVerse && p.verse <= endVerse);
+
+        if (inRange.length) {
+            for (const p of inRange) await writeOne(p.verse, p.file);
+        } else if (files.length === verses.length) {
+            const sorted = files.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+            for (let i = 0; i < verses.length; i++) await writeOne(verses[i], sorted[i]);
+        } else {
+            new Notice(`This block covers ${verses.length} verse${verses.length > 1 ? 's' : ''} (${surah}:${startVerse}-${endVerse}), but ${files.length} file${files.length > 1 ? 's' : ''} were selected. Name files like "${surah}-${startVerse}.mp3" or pick exactly one file per verse.`);
+            return;
+        }
+
+        this._localAudioIndex = null;
+        await this.setSourceReciter(container, CUSTOM_RECITER_ID);
+        new Notice(`Imported ${written} verse MP3${written > 1 ? 's' : ''} to ${folder}/ — block now plays local audio`);
+    }
+
+    async setSourceReciter(container, reciterId) {
+        const file = this.getFileForContainer(container);
+        if (!file) return;
+        let content;
+        try {
+            content = await this.app.vault.read(file);
+        } catch (e) {
+            return;
+        }
+        const lines = content.split('\n');
+        const range = this.getBlockLineRange(container, lines);
+        if (!range) return;
+        const regex = /reciter="[^"]+"/i;
+        for (let j = range.start + 1; j < range.end; j++) {
+            if (regex.test(lines[j])) {
+                lines[j] = lines[j].replace(regex, `reciter="${reciterId}"`);
+                await this.app.vault.modify(file, lines.join('\n'));
+                return;
+            }
+        }
+        lines.splice(range.start + 1, 0, `reciter="${reciterId}"`);
+        await this.app.vault.modify(file, lines.join('\n'));
+    }
+
     async updateSourceRange(container, newRef) {
         const st = container._quranState;
         const file = this.getFileForContainer(container);
@@ -4548,13 +4678,65 @@ class QuranTajweedSettingTab extends PluginSettingTab {
                 AVAILABLE_RECITERS.forEach(reciter => {
                     dropdown.addOption(reciter.identifier, reciter.name);
                 });
+                if (this.plugin.settings.customReciterEnabled) {
+                    dropdown.addOption(CUSTOM_RECITER_ID, `${this.plugin.settings.customReciterName} (local MP3s)`);
+                }
                 dropdown.setValue(this.plugin.settings.reciter);
                 dropdown.onChange(async (value) => {
                     const selectedReciter = AVAILABLE_RECITERS.find(r => r.identifier === value);
                     this.plugin.settings.reciter = value;
-                    this.plugin.settings.reciterName = selectedReciter ? selectedReciter.name : value;
+                    this.plugin.settings.reciterName = value === CUSTOM_RECITER_ID
+                        ? this.plugin.settings.customReciterName
+                        : (selectedReciter ? selectedReciter.name : value);
                     await this.plugin.saveSettings();
                     await this.plugin.rerenderAll();
+                });
+            });
+
+        new Setting(containerEl)
+            .setName('Use custom reciter')
+            .setDesc('Play your own MP3 recitations stored in your vault instead of the Quran.com CDN.')
+            .addToggle((toggle) => {
+                toggle.setValue(this.plugin.settings.customReciterEnabled);
+                toggle.onChange(async (value) => {
+                    this.plugin.settings.customReciterEnabled = value;
+                    if (value && this.plugin.settings.reciter !== CUSTOM_RECITER_ID) {
+                        this.plugin.settings.reciter = CUSTOM_RECITER_ID;
+                        this.plugin.settings.reciterName = this.plugin.settings.customReciterName;
+                    }
+                    if (!value && this.plugin.settings.reciter === CUSTOM_RECITER_ID) {
+                        this.plugin.settings.reciter = DEFAULT_RECITER;
+                        this.plugin.settings.reciterName = 'Mishary Rashid Alafasy';
+                    }
+                    await this.plugin.saveSettings();
+                    await this.plugin.rerenderAll();
+                    this.display();
+                });
+            });
+
+        new Setting(containerEl)
+            .setName('Custom reciter name')
+            .setDesc('Display name for your local recitations.')
+            .addText((text) => {
+                text.setValue(this.plugin.settings.customReciterName);
+                text.onChange(async (value) => {
+                    this.plugin.settings.customReciterName = value.trim() || 'My Reciter';
+                    if (this.plugin.settings.reciter === CUSTOM_RECITER_ID) {
+                        this.plugin.settings.reciterName = this.plugin.settings.customReciterName;
+                    }
+                    await this.plugin.saveSettings();
+                });
+            });
+
+        new Setting(containerEl)
+            .setName('Custom reciter folder')
+            .setDesc('Vault folder with per-verse MP3s named SSSAAA.mp3 (e.g. 001001.mp3). Verses without a local file fall back to the CDN reciter.')
+            .addText((text) => {
+                text.setPlaceholder('Quran Audio');
+                text.setValue(this.plugin.settings.customReciterFolder);
+                text.onChange(async (value) => {
+                    this.plugin.settings.customReciterFolder = value.trim().replace(/^\/+/g, '').replace(/\/+$/g, '');
+                    await this.plugin.saveSettings();
                 });
             });
 
